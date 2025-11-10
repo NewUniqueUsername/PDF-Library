@@ -4,9 +4,10 @@ import sqlite3
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QGridLayout, QVBoxLayout,
     QPushButton, QLabel, QScrollArea, QFileDialog, QDialog, QListWidget,
-    QHBoxLayout, QDialogButtonBox, QInputDialog, QLineEdit, QMessageBox, QFrame
+    QHBoxLayout, QDialogButtonBox, QInputDialog, QLineEdit, QMessageBox, QFrame,
+    QFormLayout, QMenu
 )
-from PyQt6.QtGui import QPixmap, QCloseEvent, QDesktopServices
+from PyQt6.QtGui import QIcon, QPixmap, QCloseEvent, QDesktopServices
 from PyQt6.QtCore import Qt, QSize, QUrl, QTimer
 import fitz  # PyMuPDF
 
@@ -112,6 +113,60 @@ class ManageDirectoriesDialog(QDialog):
     def get_directories(self):
         return {self.list_widget.item(i).text() for i in range(self.list_widget.count())}
 
+class MetadataEditDialog(QDialog):
+    def __init__(self, pdf_path, parent=None):
+        super().__init__(parent)
+        self.pdf_path = pdf_path
+        self.setWindowTitle("Edit PDF Metadata")
+
+        self.doc = None
+        try:
+            self.doc = fitz.open(self.pdf_path)
+            self.metadata = self.doc.metadata
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"Failed to open PDF or read metadata: {e}")
+            QTimer.singleShot(0, self.reject)
+            return
+
+        self.layout = QFormLayout(self)
+
+        self.title_edit = QLineEdit(self.metadata.get('title', ''))
+        self.author_edit = QLineEdit(self.metadata.get('author', ''))
+        self.subject_edit = QLineEdit(self.metadata.get('subject', ''))
+        self.keywords_edit = QLineEdit(self.metadata.get('keywords', ''))
+
+        self.layout.addRow("Title:", self.title_edit)
+        self.layout.addRow("Author:", self.author_edit)
+        self.layout.addRow("Subject:", self.subject_edit)
+        self.layout.addRow("Keywords:", self.keywords_edit)
+
+        self.button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.button_box.accepted.connect(self.accept)
+        self.button_box.rejected.connect(self.reject)
+        self.layout.addWidget(self.button_box)
+
+    def accept(self):
+        new_metadata = {
+            'title': self.title_edit.text(),
+            'author': self.author_edit.text(),
+            'subject': self.subject_edit.text(),
+            'keywords': self.keywords_edit.text(),
+        }
+        try:
+            if self.doc:
+                self.doc.set_metadata(new_metadata)
+                self.doc.saveIncr()
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"Failed to save metadata: {e}")
+        finally:
+            if self.doc:
+                self.doc.close()
+        super().accept()
+
+    def reject(self):
+        if self.doc:
+            self.doc.close()
+        super().reject()
 
 class PDFThumbnail(QWidget):
     """A widget to display a PDF thumbnail and its title, handling clicks and selection."""
@@ -164,12 +219,27 @@ class PDFThumbnail(QWidget):
             QDesktopServices.openUrl(QUrl.fromLocalFile(self.path))
         super().mouseDoubleClickEvent(event)
 
+    def contextMenuEvent(self, event):
+        context_menu = QMenu(self)
+        edit_action = context_menu.addAction("Change Metadata")
+        action = context_menu.exec(self.mapToGlobal(event.pos()))
+
+        if action == edit_action:
+            self.edit_metadata()
+
+    def edit_metadata(self):
+        dialog = MetadataEditDialog(self.path, self)
+        if dialog.exec():
+            self.parent_previewer.refresh_pdfs()
+
+
 
 class PDFPreviewer(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("PDF Previewer")
         self.setGeometry(100, 100, 1280, 800)
+        self.setWindowIcon(QIcon("assets/icon.png"))
 
         self.db_manager = DatabaseManager()
         self.directory_groups = self.db_manager.get_directory_groups()
