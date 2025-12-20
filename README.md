@@ -1,5 +1,5 @@
 
-PDF Library is an open source application designed to make managing a large collection of PDF's easier 
+PDF Library is an application designed to make managing a large collection of PDF's easier 
 
 Create groups of PDF files from your computer's directories, each group can have unlimited directories!
 
